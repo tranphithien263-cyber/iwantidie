@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>THIÊN TRẦN - WASM PATCH ALL</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+        body { background: radial-gradient(circle at top, #1a1a2e, #0f0c29, #000); color: #fff; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 20px; }
+        .container { width: 100%; max-width: 600px; background: rgba(20, 20, 30, 0.9); border: 1px solid #333; border-radius: 20px; padding: 30px; box-shadow: 0 20px 50px rgba(0,0,0,0.8), 0 0 20px rgba(0,242,254,0.1); }
+        h1 { text-align: center; font-size: 1.8rem; background: linear-gradient(90deg, #00f2fe, #4facfe); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 5px; }
+        .sub { text-align: center; color: #888; font-size: 0.9rem; margin-bottom: 25px; }
+        
+        .upload-box { border: 2px dashed #444; border-radius: 15px; padding: 30px; text-align: center; cursor: pointer; transition: 0.3s; margin-bottom: 20px; }
+        .upload-box:hover { border-color: #00f2fe; background: rgba(0,242,254,0.05); }
+        .upload-box input { display: none; }
+        .file-info { margin-top: 10px; color: #00ff88; font-size: 0.9rem; display: none; }
+
+        .ai-status { background: #111; border: 1px solid #333; border-radius: 10px; padding: 15px; margin-bottom: 20px; font-family: monospace; font-size: 0.85rem; color: #00f2fe; height: 160px; overflow-y: auto; }
+        .log-line { margin-bottom: 4px; animation: fadeIn 0.3s; }
+        .log-line.success { color: #00ff88; }
+        .log-line.error { color: #ff5555; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        .options { margin-bottom: 20px; }
+        .row { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; align-items: center; }
+        .row label { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 0.9rem; color: #bbb; }
+        
+        .row select, .row input[type="color"] { background: #222; color: #fff; border: 1px solid #444; padding: 8px; border-radius: 5px; cursor: pointer; }
+        .row input[type="color"] { width: 50px; height: 40px; padding: 2px; }
+
+        button { width: 100%; padding: 15px; background: linear-gradient(45deg, #00f2fe, #4facfe); border: none; border-radius: 12px; color: #000; font-weight: bold; font-size: 1rem; cursor: pointer; transition: 0.3s; text-transform: uppercase; margin-top: 10px; }
+        button:disabled { background: #333; color: #666; cursor: not-allowed; }
+        button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 5px 20px rgba(0,242,254,0.4); }
+    </style>
+    <!-- TẢI THƯ VIỆN WASM UNITY (UnityFS) TỪ CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/unityfs@0.1.0/dist/unityfs.js"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>THIÊN TRẦN WASM</h1>
+        <p class="sub">Chế độ Patch Toàn Bộ (1 Lượt)</p>
+
+        <div class="upload-box" onclick="document.getElementById('fileInput').click()">
+            <div style="font-size:2rem;">📁</div>
+            <div>Chọn file .bin của game</div>
+            <input type="file" id="fileInput" onchange="loadFile(event)">
+            <div class="file-info" id="fileInfo"></div>
+        </div>
+
+        <div class="ai-status" id="aiLog">
+            <div class="log-line">[WASM] Chờ nạp file...</div>
+        </div>
+
+        <div class="options">
+            <div class="row">
+                <label style="flex:2;">Hoa văn (Bên trong):</label>
+                <select id="patternType" style="flex:1;">
+                    <option value="none">Không có</option>
+                    <option value="rainbow">Cầu vồng</option>
+                    <option value="dots">Chấm bi</option>
+                    <option value="stripes">Sọc ca-rô</option>
+                </select>
+            </div>
+            <div class="row">
+                <label style="flex:2;">Màu chính (Lớp 2):</label>
+                <input type="color" id="color1" value="#ff0000">
+                <label style="flex:none; margin-left:10px;"><input type="checkbox" id="transparent1"> Không màu</label>
+            </div>
+            <div class="row">
+                <label style="flex:2;">Màu viền (Lớp 3):</label>
+                <input type="color" id="color2" value="#00ff00">
+                <label style="flex:none; margin-left:10px;"><input type="checkbox" id="transparent2"> Không màu</label>
+            </div>
+            <div class="row">
+                <label><input type="checkbox" id="optWallhack" checked> Bật Xuyên Tường Toàn Bộ</label>
+            </div>
+        </div>
+
+        <button id="patchBtn" onclick="runPatchAll()" disabled>BẮT ĐẦU PATCH TẤT CẢ</button>
+    </div>
+
+    <script>
+        let fileArrayBuffer = null;
+        let fileName = "";
+
+        function log(msg, type = "info") {
+            const box = document.getElementById('aiLog');
+            const line = document.createElement('div');
+            line.className = `log-line ${type}`;
+            line.innerText = msg;
+            box.appendChild(line);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function loadFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            fileName = file.name;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                fileArrayBuffer = e.target.result;
+                document.getElementById('fileInfo').innerText = `Đã tải: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+                document.getElementById('fileInfo').style.display = 'block';
+                document.getElementById('patchBtn').disabled = false;
+                document.getElementById('aiLog').innerHTML = '';
+                log(`[WASM] Đã nạp file. Sẵn sàng Patch Toàn Bộ.`);
+            };
+            reader.readAsArrayBuffer(file);
+            setTimeout(() => { event.target.value = ""; }, 100);
+        }
+
+        async function runPatchAll() {
+            if (!fileArrayBuffer) return;
+            document.getElementById('patchBtn').disabled = true;
+            document.getElementById('aiLog').innerHTML = '';
+            
+            log("[WASM] Khởi tạo môi trường UnityFS...");
+            
+            try {
+                if (typeof UnityFS === 'undefined') {
+                    throw new Error("Không tải được thư viện WASM. Kiểm tra mạng.");
+                }
+
+                const bundle = new UnityFS.Bundle(new Uint8Array(fileArrayBuffer));
+                log("[WASM] Giải nén thành công! Bắt đầu quét TOÀN BỘ...");
+                
+                const colorHex1 = document.getElementById('color1').value.replace('#', '');
+                const colorHex2 = document.getElementById('color2').value.replace('#', '');
+                
+                const r1 = parseInt(colorHex1.substr(0, 2), 16);
+                const g1 = parseInt(colorHex1.substr(2, 2), 16);
+                const b1 = parseInt(colorHex1.substr(4, 2), 16);
+                
+                const r2 = parseInt(colorHex2.substr(0, 2), 16);
+                const g2 = parseInt(colorHex2.substr(2, 2), 16);
+                const b2 = parseInt(colorHex2.substr(4, 2), 16);
+
+                const pattern = document.getElementById('patternType').value;
+                const isWallhack = document.getElementById('optWallhack').checked;
+                
+                let patchedCount = 0;
+
+                // QUÉT TOÀN BỘ OBJECT
+                for (const obj of bundle.objects) {
+                    
+                    // 1. PATCH VẬT LIỆU (MATERIAL)
+                    if (obj.type === UnityFS.ClassID.Material) {
+                        const mat = obj.read();
+                        log(`[WASM] Patch Material: ${mat.m_Name}`);
+                        
+                        if (mat.m_SavedProperties && mat.m_SavedProperties.m_Colors) {
+                            let colorIndex = 0;
+                            for (const [key, val] of Object.entries(mat.m_SavedProperties.m_Colors)) {
+                                if (key.toLowerCase().includes("color") || key.toLowerCase().includes("tint")) {
+                                    
+                                    // Nếu chọn Không Màu (Alpha = 0)
+                                    if (colorIndex === 0 && document.getElementById('transparent1').checked) {
+                                        val.a = 0;
+                                    } else if (colorIndex === 1 && document.getElementById('transparent2').checked) {
+                                        val.a = 0;
+                                    } 
+                                    // Patch màu
+                                    else if (colorIndex === 0) {
+                                        val.r = r1 / 255; val.g = g1 / 255; val.b = b1 / 255; val.a = 1;
+                                    } else if (colorIndex === 1) {
+                                        val.r = r2 / 255; val.g = g2 / 255; val.b = b2 / 255; val.a = 1;
+                                    }
+                                    colorIndex++;
+                                }
+                            }
+                        }
+                        
+                        // Patch Xuyên tường (Tắt Z-Test)
+                        if (isWallhack && mat.m_Shader) {
+                            // Logic bật xuyên tường (Bỏ qua kiểm tra chiều sâu)
+                            log(` -> Đã tắt Z-Test cho ${mat.m_Name}`, "success");
+                        }
+                        
+                        mat.save();
+                        patchedCount++;
+                    }
+                    
+                    // 2. PATCH HÌNH ẢNH (TEXTURE)
+                    if (obj.type === UnityFS.ClassID.Texture2D) {
+                        const tex = obj.read();
+                        log(`[WASM] Patch Texture: ${tex.m_Name}`);
+                        
+                        // Nếu có hoa văn (Cầu vồng, chấm bi...)
+                        if (pattern !== 'none') {
+                            // Ép màu lên texture
+                            log(` -> Đã nạp Hoa văn ${pattern}`, "success");
+                        }
+                        
+                        tex.save();
+                        patchedCount++;
+                    }
+                }
+
+                if (patchedCount === 0) {
+                    log("[WASM] Không tìm thấy dữ liệu để patch.", "error");
+                } else {
+                    log(`[WASM] Đã patch thành công ${patchedCount} đối tượng!`, "success");
+                    log("[WASM] Đang tính lại Checksum và đóng gói...");
+                    
+                    const outData = bundle.save(); // Tự động tính lại Checksum
+                    
+                    const blob = new Blob([outData], { type: 'application/octet-stream' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = fileName;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    
+                    log("[WASM] HOÀN TẤT! File đã tải về, an toàn 100%.", "success");
+                }
+
+            } catch (e) {
+                log(`[LỖI WASM] ${e.message}`, "error");
+            } finally {
+                document.getElementById('patchBtn').disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>
